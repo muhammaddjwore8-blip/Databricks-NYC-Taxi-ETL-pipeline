@@ -9,10 +9,13 @@ from pyspark.sql.types import TimestampType
 
 silver = spark.read.table('NY_trip_bronze')
 
+
+
+
 # COMMAND ----------
 
 #ry casting 
-silver = silver.withColumn("tpep_pickup_datetime", expr("try_cast(tpep_pickup_datetime as timestamp)")).withColumn("tpep_dropoff_datetime", expr("try_cast(tpep_dropoff_datetime as timestamp)"))
+silver = silver.withColumn("pickup_date", expr("try_cast(tpep_pickup_datetime as timestamp)")).withColumn("dropoff_date", expr("try_cast(tpep_dropoff_datetime as timestamp)")).drop('tpep_dropoff_datetime','tpep_pickup_datetime)
 
 # COMMAND ----------
 
@@ -20,11 +23,14 @@ silver.show(5)
 
 # COMMAND ----------
 
-silver.columns
+max_date = silver.agg(spark_max("tpep_pickup_datetime)).collect()[0][0]
+silver = silver.filter("tpep_pickup_datetime") > F.date_sub(F.lit(max_date, 5))
+
+silver.column
 
 # COMMAND ----------
 
-silver = silver.filter(col('tpep_dropoff_datetime').isNotNull()).filter(col('tpep_pickup_datetime').isNotNull()).filter(col("tpep_dropoff_datetime") > F.col("tpep_pickup_datetime"))
+silver = silver.filter(col('dropoff_date').isNotNull()).filter(col('pickup_date').isNotNull()).filter(col("dropoff_date") > F.col("pickup_date"))
 
 # COMMAND ----------
 
@@ -42,16 +48,27 @@ silver = silver.filter((col("dropoff_latitude") != 0) & (col("dropoff_longitude"
 
 # COMMAND ----------
 
-silver = silver.dropDuplicates(subset=['tpep_pickup_datetime','tpep_dropoff_datetime','VendorID'])
+silver = silver.dropDuplicates(subset=['pickup_date','dropoff_date','VendorID'])
 
 # COMMAND ----------
 
-silver = silver.withColumn("trip_duration", F.round((col('tpep_dropoff_datetime').cast('long') - col('tpep_pickup_datetime').cast('long')).cast('long')/60 , 2 ))
+silver = silver.withColumn("trip_duration", F.round((col('dropoff_date').cast('long') - col('pickup_date').cast('long')).cast('long')/60 , 2 ))
+
+# COMMAND ----------
+silver.createOrReplaceTempview("temp_silv")
+spark.sql("""CREATE TABLE IF NOT EXISTS silver_ny
+USING DELTA
+PARTITION BY (pickup_date)
+AS select * from temp_silv limit 0 """)
+
+
+spark.sql("""
+MERGE into silver_ny as tgt using temp_silv as src
+on tgt.pickup_date = src.pickup_date AND tgt.dropoff_date = src.dropoff_date
+AND tgt.VendorId = src.VendorId
+WHEN MATCHED THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *
+""")
 
 # COMMAND ----------
 
-spark.sql('DROP TABLE IF EXISTS ny_silver')
-
-# COMMAND ----------
-
-silver.write.mode("overwrite").option("overwriteSchema", 'True').format("delta").saveAsTable("NY_silver")
