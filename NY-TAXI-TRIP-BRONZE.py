@@ -34,4 +34,4 @@ bronze.show(5)
 
 # COMMAND ----------
 
-bronze.write.mode('overwrite').format('delta').option("overwriteSchema", 'True').saveAsTable('NY_trip_bronze')
+bronze.write.mode('append').format('delta').option("overwriteSchema", 'True').saveAsTable('ny_taxi_bronze')
