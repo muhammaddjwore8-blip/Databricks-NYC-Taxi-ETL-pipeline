@@ -1,4 +1,6 @@
 # Databricks notebook source
+
+# Databricks notebook source
 from pyspark.sql.functions import to_timestamp
 from pyspark.sql.types import *
 from pyspark.sql import functions as F
@@ -7,7 +9,7 @@ from pyspark.sql.types import TimestampType
 
 # COMMAND ----------
 
-silver = spark.read.table('NY_trip_bronze')
+silver = spark.read.table("ny_taxi_bronze")
 
 
 
@@ -15,7 +17,7 @@ silver = spark.read.table('NY_trip_bronze')
 # COMMAND ----------
 
 #ry casting 
-silver = silver.withColumn("pickup_date", expr("try_cast(tpep_pickup_datetime as timestamp)")).withColumn("dropoff_date", expr("try_cast(tpep_dropoff_datetime as timestamp)")).drop('tpep_dropoff_datetime','tpep_pickup_datetime)
+silver = silver.withColumn("pickup_date", F.to_timestamp("tpep_pickup_datetime")).withColumn("dropoff_date", F.to_timestamp("tpep_dropoff_datetime")).drop("tpep_pickup_datetime", "tpep_dropoff_datetime")
 
 # COMMAND ----------
 
@@ -23,10 +25,8 @@ silver.show(5)
 
 # COMMAND ----------
 
-max_date = silver.agg(spark_max("tpep_pickup_datetime)).collect()[0][0]
-silver = silver.filter("tpep_pickup_datetime") > F.date_sub(F.lit(max_date, 5))
 
-silver.column
+#silver.column
 
 # COMMAND ----------
 
@@ -55,11 +55,13 @@ silver = silver.dropDuplicates(subset=['pickup_date','dropoff_date','VendorID'])
 silver = silver.withColumn("trip_duration", F.round((col('dropoff_date').cast('long') - col('pickup_date').cast('long')).cast('long')/60 , 2 ))
 
 # COMMAND ----------
-silver.createOrReplaceTempview("temp_silv")
+silver.createOrReplaceTempView("temp_silv")
 spark.sql("""CREATE TABLE IF NOT EXISTS silver_ny
 USING DELTA
-PARTITION BY (pickup_date)
+PARTITIONED BY (pickup_date)
 AS select * from temp_silv limit 0 """)
+print(spark.table("silver_ny").count())
+display(spark.table("silver_ny").limit(5))
 
 
 spark.sql("""
@@ -71,4 +73,15 @@ WHEN NOT MATCHED THEN INSERT *
 """)
 
 # COMMAND ----------
+
+
+
+
+
+
+
+
+
+
+
 
